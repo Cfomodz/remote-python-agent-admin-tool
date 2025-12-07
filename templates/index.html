@@ -1,0 +1,496 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ByeByeIssue Command</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.7.4/socket.io.min.js"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <style>
+        body { font-family: 'Inter', sans-serif; background-color: #f3f4f6; }
+        .command-output {
+            white-space: pre-wrap; word-wrap: break-word; max-height: 400px; overflow-y: auto;
+            font-family: 'Consolas', 'Monaco', 'Courier New', monospace;
+            background-color: #1f2937; color: #d1d5db; border: 1px solid #4b5563;
+            border-radius: 0.375rem; padding: 0.75rem; font-size: 0.875rem;
+        }
+        .command-output.error { color: #f87171; }
+        .file-list { max-height: 350px; overflow-y: auto; border: 1px solid #d1d5db; border-radius: 0.375rem; padding: 0.5rem; background: #fff; }
+        .file-item, .dir-item { display: flex; align-items: center; padding: 0.3rem 0.5rem; border-radius: 0.25rem; cursor: pointer; font-size: 0.9rem; justify-content: space-between; }
+        .file-item:hover, .dir-item:hover { background-color: #e5e7eb; }
+        .file-item-info, .dir-item-info { display: flex; align-items: center; flex-grow: 1; overflow: hidden; }
+        .file-item-info i, .dir-item-info i { margin-right: 0.6rem; width: 1.2em; text-align: center; }
+        .file-item-name, .dir-item-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .dir-item-info { color: #3b82f6; }
+        .file-item-info { color: #374151; }
+        .modal { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.6); align-items: center; justify-content: center; padding: 1rem; z-index: 50; opacity: 0; transition: opacity 0.3s; }
+        .modal.active { display: flex; opacity: 1; }
+        .modal-content { background: #fff; border-radius: 0.5rem; box-shadow: 0 10px 15px -3px rgba(0,0,0,0.1); padding: 1.5rem; width: 100%; max-width: 48rem; max-height: 90vh; overflow-y: auto; transform: scale(0.95); transition: transform 0.3s; position: relative; }
+        .modal.active .modal-content { transform: scale(1); }
+        .modal-close-btn { position: absolute; top: 0.75rem; right: 0.75rem; background: none; border: none; font-size: 1.5rem; color: #9ca3af; cursor: pointer; }
+        .modal-close-btn:hover { color: #1f2937; }
+        .btn { display: inline-flex; align-items: center; justify-content: center; padding: 0.6rem 1.2rem; border-radius: 0.375rem; font-weight: 500; font-size: 0.875rem; cursor: pointer; transition: all 0.2s; border: 1px solid transparent; box-shadow: 0 1px 2px rgba(0,0,0,0.05); }
+        .btn:focus { outline: none; box-shadow: 0 0 0 3px rgba(59,130,246,0.4); }
+        .btn-primary { background: #3b82f6; color: #fff; border-color: #2563eb; }
+        .btn-primary:hover { background: #2563eb; }
+        .btn-secondary { background: #e5e7eb; color: #374151; border-color: #d1d5db; }
+        .btn-secondary:hover { background: #d1d5db; }
+        .btn-green { background: #10b981; color: #fff; border-color: #059669; }
+        .btn-green:hover { background: #059669; }
+        .btn-teal { background: #14b8a6; color: #fff; border-color: #0d9488; }
+        .btn-teal:hover { background: #0d9488; }
+        .btn-purple { background: #8b5cf6; color: #fff; border-color: #7c3aed; }
+        .btn-purple:hover { background: #7c3aed; }
+        .btn-sm { padding: 0.3rem 0.6rem; font-size: 0.75rem; }
+        .btn i { margin-right: 0.4rem; }
+        .btn-sm i { margin-right: 0.2rem; }
+        .device-card { background: #fff; border-radius: 0.5rem; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1); border: 1px solid #e5e7eb; padding: 1.25rem; display: flex; flex-direction: column; justify-content: space-between; transition: all 0.2s; }
+        .device-card:hover { transform: translateY(-2px); box-shadow: 0 10px 15px -3px rgba(0,0,0,0.1); }
+        .status-dot { display: inline-block; width: 0.75rem; height: 0.75rem; border-radius: 50%; margin-right: 0.5rem; }
+        .status-dot.connected { background: #10b981; }
+        .status-dot.disconnected { background: #ef4444; }
+        .progress-bar-container { width: 100%; background: #e5e7eb; border-radius: 0.375rem; overflow: hidden; height: 0.75rem; margin-top: 0.5rem; }
+        .progress-bar { background: #3b82f6; height: 100%; width: 0%; border-radius: 0.375rem; transition: width 0.2s; }
+        .progress-text { font-size: 0.75rem; color: #4b5563; text-align: center; }
+    </style>
+</head>
+<body class="text-gray-800">
+    <div class="container mx-auto p-4 md:p-8">
+        <header class="mb-8 text-center">
+            <h1 class="text-4xl font-bold text-gray-800">
+                <i class="fas fa-network-wired mr-2 text-blue-600"></i>Python Remote Hub
+            </h1>
+            <p class="text-gray-500 mt-1">Control your remote agents</p>
+        </header>
+        <div id="device-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+            <p id="no-devices" class="text-center text-gray-500 col-span-full py-10">
+                <i class="fas fa-spinner fa-spin mr-2"></i>Waiting for remote agents to connect...
+            </p>
+        </div>
+    </div>
+
+    <!-- Command Modal -->
+    <div id="command-modal" class="modal">
+        <div class="modal-content">
+            <button class="modal-close-btn" onclick="closeModal('command-modal')">&times;</button>
+            <h2 class="text-2xl font-semibold mb-5">Execute Command</h2>
+            <p class="text-sm text-gray-600 mb-4">On: <strong id="command-modal-device-name">Device</strong> (<code id="command-modal-device-id" class="text-xs bg-gray-100 p-1 rounded"></code>)</p>
+            <input type="hidden" id="command-modal-client-id">
+            <div class="mb-4">
+                <label for="command-input" class="block text-sm font-medium text-gray-700 mb-1">Command:</label>
+                <input type="text" id="command-input" class="w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 text-sm font-mono" placeholder="e.g., ls -la /tmp">
+            </div>
+            <div class="mb-5">
+                <label class="block text-sm font-medium text-gray-700 mb-1">Output:</label>
+                <div id="command-output-display" class="command-output">Enter a command and click Run...</div>
+            </div>
+            <div class="flex justify-end space-x-3">
+                <button id="run-command-btn" class="btn btn-primary"><i class="fas fa-play"></i>Run Command</button>
+                <button class="btn btn-secondary" onclick="closeModal('command-modal')">Close</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- File Modal -->
+    <div id="file-modal" class="modal">
+        <div class="modal-content">
+            <button class="modal-close-btn" onclick="closeModal('file-modal')">&times;</button>
+            <h2 class="text-2xl font-semibold mb-5">File Browser</h2>
+            <p class="text-sm text-gray-600 mb-4">On: <strong id="file-modal-device-name">Device</strong> (<code id="file-modal-device-id" class="text-xs bg-gray-100 p-1 rounded"></code>)</p>
+            <input type="hidden" id="file-modal-client-id">
+
+            <div class="mb-3 flex flex-wrap items-center justify-between gap-2 bg-gray-100 p-2 rounded-md">
+                <div class="flex items-center space-x-2 flex-grow min-w-0">
+                    <span class="text-sm font-medium text-gray-700">Path:</span>
+                    <code id="current-path-display" class="text-sm text-gray-800 font-mono truncate flex-grow">/</code>
+                    <button id="go-up-dir-btn" class="btn btn-secondary text-xs py-1 px-2" disabled title="Go Up"><i class="fas fa-arrow-up m-0"></i></button>
+                </div>
+                <div>
+                    <input type="file" id="file-upload-input" class="hidden">
+                    <button id="upload-file-btn" class="btn btn-teal btn-sm"><i class="fas fa-upload"></i>Upload File Here</button>
+                </div>
+            </div>
+
+            <div id="upload-progress-container" class="mb-3" style="display: none;">
+                <div class="text-sm font-medium text-gray-700 mb-1">Uploading <span id="upload-filename" class="font-mono"></span>...</div>
+                <div class="progress-bar-container"><div id="upload-progress-bar" class="progress-bar"></div></div>
+                <div id="upload-progress-text" class="progress-text">0%</div>
+            </div>
+
+            <div id="file-list-display" class="file-list mb-4 min-h-[150px]">
+                <div class="text-center text-gray-500 p-4"><i class="fas fa-spinner fa-spin mr-2"></i>Loading files...</div>
+            </div>
+
+            <div id="file-content-display-wrapper" class="mb-4 hidden">
+                <label class="block text-sm font-medium text-gray-700 mb-1">File Content (<span id="file-content-name" class="font-mono"></span>):</label>
+                <div id="file-content-display" class="command-output">File content will appear here...</div>
+            </div>
+
+            <div class="flex justify-end border-t border-gray-200 pt-4 mt-4">
+                <button class="btn btn-secondary" onclick="closeModal('file-modal')">Close</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const socket = io();
+        const deviceGrid = document.getElementById('device-grid');
+        const noDevicesMessage = document.getElementById('no-devices');
+
+        const commandModal = document.getElementById('command-modal');
+        const commandModalClientId = document.getElementById('command-modal-client-id');
+        const commandModalDeviceName = document.getElementById('command-modal-device-name');
+        const commandModalDeviceId = document.getElementById('command-modal-device-id');
+        const commandInput = document.getElementById('command-input');
+        const commandOutputDisplay = document.getElementById('command-output-display');
+        const runCommandBtn = document.getElementById('run-command-btn');
+
+        const fileModal = document.getElementById('file-modal');
+        const fileModalClientId = document.getElementById('file-modal-client-id');
+        const fileModalDeviceName = document.getElementById('file-modal-device-name');
+        const fileModalDeviceId = document.getElementById('file-modal-device-id');
+        const currentPathDisplay = document.getElementById('current-path-display');
+        const goUpDirBtn = document.getElementById('go-up-dir-btn');
+        const fileListDisplay = document.getElementById('file-list-display');
+        const fileContentDisplayWrapper = document.getElementById('file-content-display-wrapper');
+        const fileContentDisplay = document.getElementById('file-content-display');
+        const fileContentName = document.getElementById('file-content-name');
+
+        const fileUploadInput = document.getElementById('file-upload-input');
+        const uploadFileBtn = document.getElementById('upload-file-btn');
+        const uploadProgressContainer = document.getElementById('upload-progress-container');
+        const uploadProgressBar = document.getElementById('upload-progress-bar');
+        const uploadProgressText = document.getElementById('upload-progress-text');
+        const uploadFilenameSpan = document.getElementById('upload-filename');
+
+        let currentBrowsingPath = '/';
+        let currentDownloads = {};
+        const CHUNK_SIZE = 1024 * 1024;
+
+        function openModal(modalId) {
+            document.getElementById(modalId).classList.add('active');
+        }
+
+        function closeModal(modalId) {
+            document.getElementById(modalId).classList.remove('active');
+        }
+
+        function renderClientList(clients) {
+            deviceGrid.innerHTML = '';
+            if (!clients || clients.length === 0) {
+                deviceGrid.innerHTML = '<p id="no-devices" class="text-center text-gray-500 col-span-full py-10"><i class="fas fa-spinner fa-spin mr-2"></i>Waiting for remote agents to connect...</p>';
+                return;
+            }
+            clients.forEach(client => {
+                const card = document.createElement('div');
+                card.className = 'device-card';
+                card.dataset.clientId = client.id;
+
+                let osIcon = 'fa-question-circle text-gray-400';
+                const osLower = (client.os || '').toLowerCase();
+                if (osLower.includes('windows')) osIcon = 'fab fa-windows text-blue-500';
+                else if (osLower.includes('linux')) osIcon = 'fab fa-linux text-yellow-600';
+                else if (osLower.includes('darwin')) osIcon = 'fab fa-apple text-gray-600';
+
+                card.innerHTML = `
+                    <div class="flex-grow">
+                        <div class="flex justify-between items-start mb-2">
+                            <h3 class="text-lg font-semibold text-gray-800 truncate pr-2" title="${client.name}">${client.name}</h3>
+                            <span class="status-dot ${client.status === 'connected' ? 'connected' : 'disconnected'}" title="${client.status}"></span>
+                        </div>
+                        <p class="text-sm text-gray-500 mb-1 flex items-center">
+                            <i class="${osIcon} mr-2 w-4 text-center"></i>
+                            <span class="truncate" title="${client.os}">${client.os}</span>
+                        </p>
+                        <p class="text-xs text-gray-400 truncate mb-3" title="${client.address}">IP: ${client.address || 'N/A'}</p>
+                        <p class="text-xs text-gray-400 truncate" title="${client.id}">SID: ${client.id}</p>
+                    </div>
+                    <div class="mt-4 pt-4 border-t border-gray-200 flex flex-col space-y-2">
+                        <button class="btn btn-primary command-btn w-full text-sm" data-client-id="${client.id}" data-client-name="${client.name}">
+                            <i class="fas fa-terminal"></i>Execute Command
+                        </button>
+                        <button class="btn btn-green file-btn w-full text-sm" data-client-id="${client.id}" data-client-name="${client.name}">
+                            <i class="fas fa-folder-open"></i>Browse Files
+                        </button>
+                    </div>
+                `;
+                deviceGrid.appendChild(card);
+            });
+            attachActionListeners();
+        }
+
+        function attachActionListeners() {
+            document.querySelectorAll('.command-btn').forEach(btn => {
+                btn.onclick = () => {
+                    commandModalClientId.value = btn.dataset.clientId;
+                    commandModalDeviceName.textContent = btn.dataset.clientName;
+                    commandModalDeviceId.textContent = btn.dataset.clientId;
+                    commandOutputDisplay.textContent = 'Enter a command and click Run...';
+                    commandOutputDisplay.classList.remove('error');
+                    commandInput.value = '';
+                    openModal('command-modal');
+                };
+            });
+            document.querySelectorAll('.file-btn').forEach(btn => {
+                btn.onclick = () => {
+                    fileModalClientId.value = btn.dataset.clientId;
+                    fileModalDeviceName.textContent = btn.dataset.clientName;
+                    fileModalDeviceId.textContent = btn.dataset.clientId;
+                    fileContentDisplayWrapper.classList.add('hidden');
+                    uploadProgressContainer.style.display = 'none';
+                    browseDirectory('');
+                    openModal('file-modal');
+                };
+            });
+        }
+
+        socket.on('connect', () => console.log('Connected to Hub:', socket.id));
+        socket.on('updateClientList', renderClientList);
+
+        socket.on('commandOutput', data => {
+            if (commandModal.classList.contains('active') && commandModalClientId.value === data.clientId) {
+                commandOutputDisplay.textContent = data.error ? `Error: ${data.error}\n${data.output || ''}` : (data.output || '(No output)');
+                commandOutputDisplay.classList.toggle('error', !!data.error);
+            }
+        });
+
+        socket.on('fileListResponse', data => {
+            if (fileModal.classList.contains('active') && fileModalClientId.value === data.clientId) {
+                renderFileList(data.files, data.path, data.error);
+            }
+        });
+
+        socket.on('fileContentResponse', data => {
+            if (fileModal.classList.contains('active') && fileModalClientId.value === data.clientId) {
+                fileContentName.textContent = data.fileName || 'Unknown';
+                fileContentDisplay.textContent = data.error ? `Error: ${data.error}` : (data.content || '(Empty file)');
+                fileContentDisplay.classList.toggle('error', !!data.error);
+                fileContentDisplayWrapper.classList.remove('hidden');
+            }
+        });
+
+        socket.on('uploadProgress', data => {
+            if (fileModal.classList.contains('active') && fileModalClientId.value === data.clientId) {
+                const percent = Math.round((data.chunkNum / data.totalChunks) * 100);
+                uploadProgressBar.style.width = percent + '%';
+                uploadProgressText.textContent = percent + '%';
+            }
+        });
+
+        socket.on('uploadComplete', data => {
+            if (fileModal.classList.contains('active') && fileModalClientId.value === data.clientId) {
+                uploadProgressText.textContent = 'Upload Complete!';
+                uploadProgressBar.style.width = '100%';
+                setTimeout(() => {
+                    uploadProgressContainer.style.display = 'none';
+                    browseDirectory(currentBrowsingPath);
+                }, 1500);
+            }
+        });
+
+        socket.on('uploadError', data => {
+            if (fileModal.classList.contains('active') && fileModalClientId.value === data.clientId) {
+                alert(`Upload failed: ${data.error}`);
+                uploadProgressContainer.style.display = 'none';
+            }
+        });
+
+        socket.on('downloadChunk', data => {
+            const { clientId, filePath, chunkData, chunkNum, totalChunks } = data;
+            if (!currentDownloads[filePath]) currentDownloads[filePath] = [];
+            currentDownloads[filePath][chunkNum - 1] = chunkData;
+
+            if (currentDownloads[filePath].length === totalChunks && !currentDownloads[filePath].includes(undefined)) {
+                try {
+                    const base64String = currentDownloads[filePath].join('');
+                    const byteCharacters = atob(base64String);
+                    const byteNumbers = new Array(byteCharacters.length);
+                    for (let i = 0; i < byteCharacters.length; i++) byteNumbers[i] = byteCharacters.charCodeAt(i);
+                    const blob = new Blob([new Uint8Array(byteNumbers)]);
+                    const link = document.createElement('a');
+                    link.href = URL.createObjectURL(blob);
+                    link.download = filePath.split('/').pop();
+                    document.body.appendChild(link);
+                    link.click();
+                    document.body.removeChild(link);
+                    URL.revokeObjectURL(link.href);
+                } catch (e) {
+                    alert(`Download failed: ${e.message}`);
+                } finally {
+                    delete currentDownloads[filePath];
+                }
+            }
+        });
+
+        socket.on('downloadError', data => {
+            alert(`Download failed: ${data.error}`);
+            delete currentDownloads[data.filePath];
+        });
+
+        runCommandBtn.onclick = () => {
+            const targetClientId = commandModalClientId.value;
+            const command = commandInput.value.trim();
+            if (!targetClientId || !command) return;
+            commandOutputDisplay.textContent = 'Running...';
+            commandOutputDisplay.classList.remove('error');
+            socket.emit('executeRemoteCommand', { targetClientId, command });
+        };
+
+        commandInput.addEventListener('keypress', e => { if (e.key === 'Enter') runCommandBtn.click(); });
+
+        goUpDirBtn.onclick = () => {
+            if (currentBrowsingPath === '/') return;
+            const parts = currentBrowsingPath.split('/').filter(Boolean);
+            parts.pop();
+            browseDirectory('/' + parts.join('/'));
+        };
+
+        function browseDirectory(pathToList) {
+            const targetClientId = fileModalClientId.value;
+            if (!targetClientId) return;
+            fileListDisplay.innerHTML = '<div class="text-center text-gray-500 p-4"><i class="fas fa-spinner fa-spin mr-2"></i>Loading...</div>';
+            fileContentDisplayWrapper.classList.add('hidden');
+            socket.emit('requestFileList', { targetClientId, pathToList });
+        }
+
+        function viewFileContent(filePath) {
+            const targetClientId = fileModalClientId.value;
+            if (!targetClientId || !filePath) return;
+            fileContentDisplay.textContent = 'Loading...';
+            fileContentDisplayWrapper.classList.remove('hidden');
+            socket.emit('requestFileContent', { targetClientId, filePath });
+        }
+
+        function requestDownload(filePath) {
+            const targetClientId = fileModalClientId.value;
+            if (!targetClientId || !filePath) return;
+            delete currentDownloads[filePath];
+            alert(`Starting download: ${filePath.split('/').pop()}`);
+            socket.emit('requestDownload', { targetClientId, filePath });
+        }
+
+        function renderFileList(files, path, error) {
+            currentBrowsingPath = path || '/';
+            currentPathDisplay.textContent = currentBrowsingPath;
+            goUpDirBtn.disabled = currentBrowsingPath === '/';
+
+            if (error) {
+                fileListDisplay.innerHTML = `<div class="text-center text-red-500 p-4">${error}</div>`;
+                return;
+            }
+            if (!files || files.length === 0) {
+                fileListDisplay.innerHTML = '<div class="text-center text-gray-500 p-4">Empty directory</div>';
+                return;
+            }
+
+            fileListDisplay.innerHTML = '';
+            files.sort((a, b) => (b.isDirectory - a.isDirectory) || a.name.localeCompare(b.name));
+
+            files.forEach(item => {
+                const div = document.createElement('div');
+                const separator = (currentBrowsingPath === '/' || currentBrowsingPath.endsWith('/')) ? '' : '/';
+                const itemPath = `${currentBrowsingPath}${separator}${item.name}`;
+
+                const infoDiv = document.createElement('div');
+                infoDiv.classList.add(item.isDirectory ? 'dir-item-info' : 'file-item-info');
+
+                const icon = document.createElement('i');
+                icon.classList.add('fas');
+                const nameSpan = document.createElement('span');
+                nameSpan.classList.add(item.isDirectory ? 'dir-item-name' : 'file-item-name');
+                nameSpan.textContent = item.name;
+
+                const actionsDiv = document.createElement('div');
+                actionsDiv.style.flexShrink = '0';
+
+                if (item.isDirectory) {
+                    div.classList.add('dir-item');
+                    icon.classList.add('fa-folder', 'text-blue-500');
+                    div.onclick = e => { if (e.target === div || infoDiv.contains(e.target)) browseDirectory(itemPath); };
+                } else {
+                    div.classList.add('file-item');
+                    if (item.name.endsWith('.py')) icon.classList.add('fa-file-code', 'text-green-600');
+                    else if (item.name.match(/\.(txt|log)$/)) icon.classList.add('fa-file-alt', 'text-gray-600');
+                    else if (item.name.match(/\.(jpg|jpeg|png|gif|svg)$/i)) icon.classList.add('fa-file-image', 'text-purple-600');
+                    else icon.classList.add('fa-file', 'text-gray-500');
+
+                    infoDiv.onclick = () => viewFileContent(itemPath);
+
+                    const downloadBtn = document.createElement('button');
+                    downloadBtn.className = 'btn btn-purple btn-sm';
+                    downloadBtn.title = `Download ${item.name}`;
+                    downloadBtn.innerHTML = '<i class="fas fa-download m-0"></i>';
+                    downloadBtn.onclick = e => { e.stopPropagation(); requestDownload(itemPath); };
+                    actionsDiv.appendChild(downloadBtn);
+                }
+
+                infoDiv.appendChild(icon);
+                infoDiv.appendChild(nameSpan);
+                div.appendChild(infoDiv);
+                div.appendChild(actionsDiv);
+                fileListDisplay.appendChild(div);
+            });
+        }
+
+        uploadFileBtn.onclick = () => fileUploadInput.click();
+
+        fileUploadInput.addEventListener('change', event => {
+            const file = event.target.files[0];
+            if (!file) return;
+            const targetClientId = fileModalClientId.value;
+            if (!targetClientId) { alert("No client selected."); return; }
+
+            uploadFilenameSpan.textContent = file.name;
+            uploadProgressBar.style.width = '0%';
+            uploadProgressText.textContent = '0%';
+            uploadProgressContainer.style.display = 'block';
+
+            const reader = new FileReader();
+            let offset = 0;
+            const totalChunks = Math.ceil(file.size / CHUNK_SIZE);
+            let chunkNum = 0;
+
+            socket.emit('uploadStart', { targetClientId, fileName: file.name, destinationPath: currentBrowsingPath, totalSize: file.size });
+
+            reader.onload = e => {
+                if (e.target.error) {
+                    socket.emit('uploadError', { targetClientId, fileName: file.name, error: 'File read error.' });
+                    uploadProgressContainer.style.display = 'none';
+                    return;
+                }
+                chunkNum++;
+                const chunkData = arrayBufferToBase64(e.target.result);
+                socket.emit('uploadChunk', { targetClientId, fileName: file.name, destinationPath: currentBrowsingPath, chunkNum, totalChunks, chunkData });
+                const percent = Math.round((chunkNum / totalChunks) * 100);
+                uploadProgressBar.style.width = percent + '%';
+                uploadProgressText.textContent = percent + '%';
+                offset += e.target.result.byteLength;
+                if (offset < file.size) readNextChunk();
+                else socket.emit('uploadEnd', { targetClientId, fileName: file.name, destinationPath: currentBrowsingPath });
+            };
+
+            reader.onerror = () => {
+                socket.emit('uploadError', { targetClientId, fileName: file.name, error: 'FileReader error.' });
+                uploadProgressContainer.style.display = 'none';
+            };
+
+            function readNextChunk() { reader.readAsArrayBuffer(file.slice(offset, offset + CHUNK_SIZE)); }
+            readNextChunk();
+            fileUploadInput.value = null;
+        });
+
+        function arrayBufferToBase64(buffer) {
+            let binary = '';
+            const bytes = new Uint8Array(buffer);
+            for (let i = 0; i < bytes.byteLength; i++) binary += String.fromCharCode(bytes[i]);
+            return window.btoa(binary);
+        }
+
+        renderClientList([]);
+    </script>
+</body>
+</html>
